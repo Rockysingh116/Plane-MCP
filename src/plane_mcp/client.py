@@ -7,12 +7,16 @@ and turns Plane error responses into clean exceptions.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
 from .config import Config
+from .logging_setup import get_logger
+
+log = get_logger()
 
 
 class PlaneAPIError(RuntimeError):
@@ -75,11 +79,23 @@ class PlaneClient:
         params = {k: v for k, v in (params or {}).items() if v is not None}
         attempt = 0
         while True:
+            log.info("→ %s %s", method, path)
+            if params:
+                log.debug("  params: %s", params)
+            if json is not None:
+                log.debug("  body: %s", json)
+            start = time.perf_counter()
             resp = await self._client.request(method, path, params=params, json=json)
+            ms = (time.perf_counter() - start) * 1000
+            remaining = resp.headers.get("X-RateLimit-Remaining")
+            rl = f" rate-limit-remaining={remaining}" if remaining else ""
+            log.info("← %s %s  %d  (%.0f ms)%s", method, path, resp.status_code, ms, rl)
+
             if resp.status_code == 429 and attempt < _max_retries:
                 attempt += 1
                 reset = resp.headers.get("Retry-After")
                 delay = float(reset) if reset and reset.isdigit() else 2.0 * attempt
+                log.warning("429 throttled — retry %d/%d after %.1fs", attempt, _max_retries, delay)
                 await asyncio.sleep(delay)
                 continue
             return self._handle(resp)
@@ -94,6 +110,7 @@ class PlaneClient:
         except ValueError:
             body = resp.text
         if not resp.is_success:
+            log.error("API error %d: %s", resp.status_code, body)
             raise PlaneAPIError(resp.status_code, body, str(resp.url))
         return body
 

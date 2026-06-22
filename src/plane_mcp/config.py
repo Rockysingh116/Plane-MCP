@@ -21,6 +21,7 @@ class Config:
     workspace_slug: str
     default_project_id: str | None
     timeout: float
+    allow_delete: bool
 
     @property
     def api_root(self) -> str:
@@ -38,6 +39,10 @@ def load_config() -> Config:
         timeout = float(os.environ.get("PLANE_TIMEOUT", "30"))
     except ValueError:
         timeout = 30.0
+
+    allow_delete = os.environ.get("PLANE_ALLOW_DELETE", "").strip().lower() in (
+        "1", "true", "yes", "on"
+    )
 
     missing = [
         name
@@ -61,4 +66,5 @@ def load_config() -> Config:
         workspace_slug=workspace,
         default_project_id=project,
         timeout=timeout,
+        allow_delete=allow_delete,
     )
